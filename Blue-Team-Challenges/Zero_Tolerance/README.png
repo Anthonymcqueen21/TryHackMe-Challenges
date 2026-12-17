@@ -1,0 +1,27 @@
+Scoped the environment: Started broad across index=* "*.ps1" to confirm everything lived inside index=zerotolerance (sourcetype=WinEventLog) across two hosts: BKUP-SRV01 (444 hits) and JP-BROWN-WS (231 hits).
+
+Isolated the malicious script: Used stats count by host, CommandLine to cut through 675 events and spot the outlier PowerShell download-and-execute command (Invoke-WebRequest from [http://10.10.14.174:80](http://10.10.14.174:80) saving to C:\Windows\Temp\Setup-BackupServer.ps1 with -exec bypass).
+
+Mapped the collection targets: Identified the first four file extensions targeted by Setup-BackupServer.ps1 (.bak, .backup, .sql, .mdb).
+
+Identified the staged archive path: Determined the staged output file created under the bkup-svc user context (C:\Users\bkup-svc\AppData\Local\Temp\sysbackup_20251114.dat).
+
+Closed out initial access / execution: Mapped the beachhead execution chain on JP-BROWN-WS (TravisClart_Resume.pdf.lnk spawning mshta.exe) to MITRE ATT&CK T1204.002 (User Execution: Malicious File).
+
+2. What You Struggled With
+Splunk field-name case sensitivity: Running stats/table with TargetFileName (capital N) returned blanks because Sysmon events in Splunk extracted the field as TargetFilename (lowercase n).
+
+Timestamp string filtering: Using _time>="2025-11-14 05:23:00" returned zero events due to Splunk's time format handling.
+
+Heavy EventCode=11 noise: Sorting through 497 file-creation events on BKUP-SRV01 buried the trail under normal Chocolatey, Python 3.14, Visual C++ Redistributable, .dll, .cmdline, and __PSScriptPolicyTest_ activity.
+
+Log-only visibility limits: Trying to solve everything exclusively in Splunk meant running into blind spots where the full body of Setup-BackupServer.ps1 and the final staged .dat file weren't captured as standalone EventCode=11 hits.
+
+3. How You Solved It
+Pivoted from raw event scrolling to aggregation: Used stats count by ... early to collapse hundreds of repetitive log entries into readable unique values.
+
+Verified field names directly in the Splunk UI: Clicking TargetFilename in the left-hand field sidebar immediately caught the lowercase n mismatch.
+
+Filtered out benign baseline noise progressively: Excluded known installer and PowerShell temporary-file paths (chocolatey, Python314, Package Cache, __PSScriptPolicyTest_, .cmdline, .dll) to isolate what actually mattered.
+
+Connected script behavior to host context: Rather than waiting for Splunk to show every byte of the script on disk, tied Setup-BackupServer.ps1's $env:TEMP + date-stamped archive naming logic directly to the bkup-svc execution context to get the exact path—and tied the .lnk -> mshta.exe chain on JP-BROWN-WS directly to T1204.002
